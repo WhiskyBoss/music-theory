@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>樂理互動教室 Music Theory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#f6f1e7;color:#2b2118}
+header{text-align:center;padding:22px 14px 6px}h1{margin:0;font-size:clamp(26px,6vw,42px)}h1 span{color:#8a4b12}.sub{color:#7a6a55}
+main{max-width:1020px;margin:auto;padding:12px}.card{background:#fffdf8;border:1px solid #e3d5bd;border-radius:16px;padding:18px;margin:12px 0;box-shadow:0 6px 24px #8a6a3522}
+button,select{background:#fff;border:1px solid #c9a86a;color:#5a3a10;border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}
+button:hover{background:#fdf0d8}button.on{background:#8a4b12;color:#fff;font-weight:800}
+button.correct{background:#2e7d4f!important;color:#fff}button.wrong{background:#c0392b!important;color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:9px 0}
+.staffbox{text-align:center;background:#fff;border:1px solid #e8dcc4;border-radius:12px;padding:8px;overflow-x:auto}
+.big{font-size:24px;font-weight:900;color:#8a4b12}.note{color:#6b5a43;line-height:1.7}
+.piano{display:flex;justify-content:center;user-select:none;overflow-x:auto;padding:6px 0}
+.key{position:relative;width:38px;height:130px;background:#fff;border:1px solid #999;border-radius:0 0 6px 6px;flex:0 0 auto;cursor:pointer}
+.key span{position:absolute;bottom:5px;left:0;right:0;text-align:center;font-size:11px;color:#888}
+.key.black{width:26px;height:82px;background:#222;margin:0 -13px;z-index:2;border-color:#000}
+.key.hl{background:#ffd98a}.key.black.hl{background:#e8a33d}
+.circlewrap{text-align:center}.seg{cursor:pointer}.seg:hover{opacity:.82}
+table{border-collapse:collapse}td,th{border:1px solid #e3d5bd;padding:6px 10px;text-align:left}
+footer{max-width:1020px;margin:auto;padding:10px 18px 34px;color:#8a7a63;font-size:13px;line-height:1.7}
+.lesson h3{color:#8a4b12;margin-bottom:4px}
+@media(max-width:640px){.key{width:30px;height:105px}.key.black{width:20px;height:66px;margin:0 -10px}}
+</style></head><body>
+<header><h1>🎼 樂理<span>互動教室</span></h1><p class="sub">認音・音程・音階・調號・和弦・五度圈，邊玩邊學</p></header>
+<main>
+<section class="card"><h2>📚 課程導覽</h2><div class="row" id="lessonTabs"></div>
+<div class="lesson" id="lessonBody"></div>
+<div class="staffbox" id="lessonStaff"></div>
+<div class="row"><button id="lessonPlay">🔊 播放示範音</button></div></section>
+
+<section class="card"><h2>✏️ 互動測驗</h2>
+<div class="row"><label>測驗類型 <select id="quizMode">
+<option value="note">五線譜認音</option><option value="interval">音程辨識（看譜＋聽音）</option>
+<option value="scale">大小調音階</option><option value="key">調號判斷</option><option value="chord">和弦構成</option>
+</select></label><button id="nextBtn">下一題 ▶</button>
+<span>分數 <b id="qScore">0</b>／<span id="qTotal">0</span>　連勝 <b id="qStreak">0</b>　最佳連勝 <b id="qBest">0</b></span></div>
+<p class="big" id="qPrompt"></p>
+<div class="staffbox" id="qStaff"></div>
+<div class="row"><button id="qPlay">🔊 聽聲音</button></div>
+<div class="row" id="qOpts"></div>
+<p class="note" id="qExplain"></p>
+<h3>🎹 鋼琴小鍵盤（黃色＝本題相關音，點按可聽）</h3><div class="piano" id="piano"></div></section>
+
+<section class="card"><h2>⭕ 五度圈 Circle of Fifths</h2>
+<p class="note">點任一調，查看調號、音階、關係小調與主和弦。</p>
+<div class="circlewrap" id="circle"></div><div id="keyInfo"></div>
+<div class="row"><button id="keyPlay">▶ 播放此調音階</button></div></section>
+</main>
+<footer>隱私與免責：學習進度僅儲存在本機 localStorage，不上傳任何資料；所有聲音在本機合成。本站內容供音樂教育用途，樂理規則以一般教學慣例為準。</footer>
+<script>
+"use strict";
+const NOTES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const LETTERS=["C","D","E","F","G","A","B"];
+const LETTER_SEMI={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+function midiToName(m){return NOTES[((m%12)+12)%12];}
+function midiToFreq(m){return 440*Math.pow(2,(m-69)/12);}
+/* diatonic position: C4=60 -> step index (letter+octave*7) */
+function midiToDiatonic(midi,preferFlat){
+const name=midiToName(midi);
+const flatMap={"C#":"Db","D#":"Eb","F#":"Gb","G#":"Ab","A#":"Bb"};
+let spelled=name,acc=0;
+if(name.includes("#")){if(preferFlat){spelled=flatMap[name];acc=-1;}else acc=1;}
+const letter=spelled[0];
+// octave: midi of natural letter
+let oct=Math.floor(midi/12)-1;
+// adjust: e.g. B# / Cb edge not used; for flat spellings letter may belong to same octave
+const naturalMidi=(oct+1)*12+LETTER_SEMI[letter];
+if(naturalMidi>midi+1)oct--; if(naturalMidi<midi-1)oct++;
+return{letter,octave:oct,accidental:acc,step:oct*7+LETTERS.indexOf(letter),name:spelled};}
+/* staff SVG drawn in code */
+function staffSVG(midis,opts){
+opts=opts||{};const clef=opts.clef||"treble",W=opts.width||520,H=190;
+const lineGap=13,topY=52; // top line y
+// treble lines E4 G4 B4 D5 F5 (steps), bass lines G2 B2 D3 F3 A3
+const topStep=clef==="treble"? (5*7+3) : (3*7+5); // F5 / A3
+function yFor(midi){const d=midiToDiatonic(midi,opts.preferFlat);
+return{y:topY+(topStep-d.step)*(lineGap/2),d};}
+let s='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+" "+H+'" role="img" aria-label="五線譜">';
+for(let i=0;i<5;i++){const y=topY+i*lineGap;
+s+='<line x1="18" y1="'+y+'" x2="'+(W-18)+'" y2="'+y+'" stroke="#444" stroke-width="1.4"/>';}
+// clef drawn by hand
+if(clef==="treble"){
+s+='<path d="M52 '+(topY+4*lineGap+16)+' C 34 '+(topY+4*lineGap-2)+', 66 '+(topY+2*lineGap)+', 52 '+(topY+2*lineGap-4)
++' C 40 '+(topY+lineGap)+', 62 '+(topY-16)+', 54 '+(topY-26)+' C 48 '+(topY-6)+', 50 '+(topY+3*lineGap)+', 50 '+(topY+4*lineGap+22)
++'" fill="none" stroke="#2b2118" stroke-width="3" stroke-linecap="round"/>';
+s+='<circle cx="52" cy="'+(topY+3*lineGap)+'" r="9" fill="none" stroke="#2b2118" stroke-width="2.6"/>';
+}else{
+const y=topY+lineGap;
+s+='<path d="M34 '+(y+16)+' C 34 '+(y-14)+', 66 '+(y-16)+', 68 '+(y+2)+' C 69 '+(y+16)+', 54 '+(y+22)+', 40 '+(y+18)
++'" fill="none" stroke="#2b2118" stroke-width="3" stroke-linecap="round"/>';
+s+='<circle cx="38" cy="'+(y+4)+'" r="4.5" fill="#2b2118"/>';
+s+='<circle cx="80" cy="'+(y-6)+'" r="3" fill="#2b2118"/><circle cx="80" cy="'+(y+7)+'" r="3" fill="#2b2118"/>';}
+// key signature accidentals
+const ks=opts.keySig||0,sharpOrder=["F","C","G","D","A","E","B"],flatOrder=["B","E","A","D","G","C","F"];
+const order=ks>0?sharpOrder:flatOrder;
+for(let i=0;i<Math.abs(ks);i++){const letter=order[i];
+// find a midi of that letter within staff range
+let placed=null;
+for(let oct=2;oct<=6&&placed===null;oct++){const m=(oct+1)*12+LETTER_SEMI[letter];
+const yy=yFor(m).y;if(yy>=topY-4&&yy<=topY+4*lineGap+4)placed=yy;}
+if(placed!==null)s+='<text x="'+(92+i*17)+'" y="'+(placed+6)+'" font-size="21" fill="#2b2118">'+(ks>0?"♯":"♭")+"</text>";}
+const x0=118+Math.abs(ks)*17,span=Math.max(60,(W-50-x0)/Math.max(1,midis.length));
+midis.forEach((midi,i)=>{const x=x0+span*i+span/2,{y,d}=yFor(midi);
+// ledger lines
+for(let ly=topY-lineGap;ly>=y-2;ly-=lineGap)s+='<line x1="'+(x-15)+'" y1="'+ly+'" x2="'+(x+15)+'" y2="'+ly+'" stroke="#444" stroke-width="1.4"/>';
+for(let ly=topY+5*lineGap;ly<=y+2;ly+=lineGap)s+='<line x1="'+(x-15)+'" y1="'+ly+'" x2="'+(x+15)+'" y2="'+ly+'" stroke="#444" stroke-width="1.4"/>';
+if(d.accidental!==0&&!opts.hideAccidentals)
+s+='<text x="'+(x-26)+'" y="'+(y+6)+'" font-size="20" fill="#2b2118">'+(d.accidental>0?"♯":"♭")+"</text>";
+const stemUp=y>=topY+2*lineGap;
+s+='<line x1="'+(stemUp?x+9:x-9)+'" y1="'+y+'" x2="'+(stemUp?x+9:x-9)+'" y2="'+(stemUp?y-42:y+42)+'" stroke="#2b2118" stroke-width="2"/>';
+s+='<ellipse cx="'+x+'" cy="'+y+'" rx="10" ry="7" fill="'+(opts.highlight===i?"#c0392b":"#2b2118")+'" transform="rotate(-18 '+x+" "+y+')"/>';
+if(opts.labels)s+='<text x="'+x+'" y="'+(H-10)+'" font-size="13" text-anchor="middle" fill="#8a4b12">'+(opts.labels[i]||"")+"</text>";});
+return s+"</svg>";}
+/* theory data */
+const CIRCLE=[ // fifths from C
+{key:"C",sharps:0,minor:"A 小調"},{key:"G",sharps:1,minor:"E 小調"},{key:"D",sharps:2,minor:"B 小調"},
+{key:"A",sharps:3,minor:"F# 小調"},{key:"E",sharps:4,minor:"C# 小調"},{key:"B",sharps:5,minor:"G# 小調"},
+{key:"F#",sharps:6,minor:"D# 小調"},{key:"Db",sharps:-5,minor:"Bb 小調"},{key:"Ab",sharps:-4,minor:"F 小調"},
+{key:"Eb",sharps:-3,minor:"C 小調"},{key:"Bb",sharps:-2,minor:"G 小調"},{key:"F",sharps:-1,minor:"D 小調"}];
+const SHARP_ORDER=["F#","C#","G#","D#","A#","E#","B#"],FLAT_ORDER=["Bb","Eb","Ab","Db","Gb","Cb","Fb"];
+function keySignature(sharps){if(sharps>0)return SHARP_ORDER.slice(0,sharps);
+if(sharps<0)return FLAT_ORDER.slice(0,-sharps);return[];}
+function keyRootMidi(key){const flat={"Db":1,"Eb":3,"Ab":8,"Bb":10,"Gb":6};
+const pc=flat[key]!=null?flat[key]:NOTES.indexOf(key);return 60+pc;}
+function scaleMidis(rootMidi,kind){const iv=kind==="minor"?[0,2,3,5,7,8,10,12]:[0,2,4,5,7,9,11,12];
+return iv.map(i=>rootMidi+i);}
+function spellScale(key,kind){ // letter-correct spelling
+const rootLetter=key[0],start=LETTERS.indexOf(rootLetter);
+const semis=scaleMidis(keyRootMidi(key),kind||"major");
+return semis.map((m,i)=>{const letter=LETTERS[(start+i)%7];
+let diff=((m%12)-LETTER_SEMI[letter]+12)%12;if(diff>6)diff-=12;
+return letter+(diff===1?"#":diff===-1?"b":diff===2?"##":"");});}
+function primaryChords(key){const names=spellScale(key,"major");
+return[{roman:"I",name:names[0],notes:[names[0],names[2],names[4]]},
+{roman:"IV",name:names[3],notes:[names[3],names[5],names[0]]},
+{roman:"V",name:names[4],notes:[names[4],names[6],names[1]]}];}
+const INTERVALS=[{semi:1,name:"小二度"},{semi:2,name:"大二度"},{semi:3,name:"小三度"},{semi:4,name:"大三度"},
+{semi:5,name:"完全四度"},{semi:6,name:"增四度／減五度"},{semi:7,name:"完全五度"},{semi:8,name:"小六度"},
+{semi:9,name:"大六度"},{semi:10,name:"小七度"},{semi:11,name:"大七度"},{semi:12,name:"完全八度"}];
+function intervalName(semi){const f=INTERVALS.find(i=>i.semi===Math.abs(semi));return f?f.name:null;}
+const CHORDS={major:{label:"大三和弦",intervals:[0,4,7]},minor:{label:"小三和弦",intervals:[0,3,7]},
+dim:{label:"減三和弦",intervals:[0,3,6]},aug:{label:"增三和弦",intervals:[0,4,8]},
+"7":{label:"屬七和弦",intervals:[0,4,7,10]},maj7:{label:"大七和弦",intervals:[0,4,7,11]},
+min7:{label:"小七和弦",intervals:[0,3,7,10]}};
+/* lessons */
+const LESSONS=[
+{id:"note",title:"音名與五線譜",body:"五線譜由下而上五條線（高音譜號）是 E-G-B-D-F，間是 F-A-C-E。音越高位置越靠上；超出五線時用加線（ledger lines）。低音譜號的線由下而上是 G-B-D-F-A。中央 C 在高音譜下方一條加線、低音譜上方一條加線。",
+midis:[60,62,64,65,67,69,71,72],clef:"treble"},
+{id:"interval",title:"音程",body:"音程是兩音的距離，以半音數計算：小二度 1、大二度 2、小三度 3、大三度 4、完全四度 5、完全五度 7、完全八度 12。大三度聽起來明亮（大調色彩），小三度較柔和（小調色彩）。",
+midis:[60,64,60,67,60,72],clef:"treble"},
+{id:"scale",title:"大小調音階",body:"大調音階的半音位置固定為「全-全-半-全-全-全-半」；自然小調為「全-半-全-全-半-全-全」。同一個主音的大調與小調差別在第 3、6、7 級音。",
+midis:scaleMidis(60,"major"),clef:"treble"},
+{id:"key",title:"調號",body:"調號寫在譜號後，告訴你哪些音要固定升／降。升號順序 F#-C#-G#-D#-A#-E#-B#，降號順序 Bb-Eb-Ab-Db-Gb-Cb-Fb。C 大調無升降，G 大調一個升號（F#），F 大調一個降號（Bb）。",
+midis:scaleMidis(67,"major"),clef:"treble",keySig:1},
+{id:"chord",title:"和弦構成",body:"三和弦由根音、三音、五音疊成。大三和弦＝大三度＋小三度（如 C-E-G），小三和弦＝小三度＋大三度（如 C-Eb-G）。加上七音就成為七和弦，色彩更豐富。",
+midis:[60,64,67,72],clef:"treble"}];
+/* quiz generators (seedable rng) */
+function pick(rng,arr){return arr[Math.floor(rng()*arr.length)];}
+function shuffle(rng,arr){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function makeQuiz(mode,rng){rng=rng||Math.random;
+if(mode==="note"){const clef=rng()<0.6?"treble":"bass";
+const pool=clef==="treble"?[57,59,60,62,64,65,67,69,71,72,74,76]:[43,45,47,48,50,52,53,55,57,59,60];
+const midi=pick(rng,pool),ans=midiToName(midi);
+let opts=[ans];while(opts.length<4){const o=midiToName(pick(rng,pool));if(!opts.includes(o))opts.push(o);}
+return{mode,clef,midis:[midi],answer:ans,options:shuffle(rng,opts),
+prompt:"這個音是什麼音名？（"+(clef==="treble"?"高音譜號":"低音譜號")+"）",
+explain:"答案是 "+ans+"。對照鋼琴鍵盤黃色位置與五線譜線／間位置記憶。"};}
+if(mode==="interval"){const iv=pick(rng,INTERVALS),base=57+Math.floor(rng()*8);
+let opts=[iv.name];while(opts.length<4){const o=pick(rng,INTERVALS).name;if(!opts.includes(o))opts.push(o);}
+return{mode,clef:"treble",midis:[base,base+iv.semi],answer:iv.name,options:shuffle(rng,opts),
+prompt:"這兩個音的音程是？（可按 🔊 聽）",
+explain:midiToName(base)+" 到 "+midiToName(base+iv.semi)+" 相距 "+iv.semi+" 個半音，是"+iv.name+"。"};}
+if(mode==="scale"){const entry=pick(rng,CIRCLE),kind=rng()<0.5?"major":"minor";
+const root=keyRootMidi(entry.key)-(kind==="minor"?3:0);
+const rootName=kind==="minor"?entry.minor.replace(" 小調",""):entry.key;
+const notes=spellScale(entry.key,"major");
+const ans=kind==="major"?notes.join(" "):spellScale(rootName.replace("#","#"),"major")&&null;
+const minorNotes=(()=>{const start=LETTERS.indexOf(rootName[0]);
+return scaleMidis(root,"minor").map((m,i)=>{const letter=LETTERS[(start+i)%7];
+let diff=((m%12)-LETTER_SEMI[letter]+12)%12;if(diff>6)diff-=12;
+return letter+(diff===1?"#":diff===-1?"b":"");}).join(" ");})();
+const answer=kind==="major"?notes.join(" "):minorNotes;
+let opts=[answer];
+while(opts.length<3){const e2=pick(rng,CIRCLE);const o=spellScale(e2.key,"major").join(" ");
+if(!opts.includes(o))opts.push(o);}
+return{mode,clef:"treble",midis:scaleMidis(root,kind),keySig:entry.sharps,answer,options:shuffle(rng,opts),
+prompt:rootName+" "+(kind==="major"?"大調":"自然小調")+"音階的音是？",
+explain:(kind==="major"?"大調全半音型：全-全-半-全-全-全-半。":"自然小調：全-半-全-全-半-全-全。")+"正確音列："+answer};}
+if(mode==="key"){const entry=pick(rng,CIRCLE),sig=keySignature(entry.sharps);
+const ans=entry.sharps===0?"無升降號":sig.join("、")+"（"+Math.abs(entry.sharps)+" 個"+(entry.sharps>0?"升":"降")+"號）";
+let opts=[ans];while(opts.length<4){const e2=pick(rng,CIRCLE),s2=keySignature(e2.sharps);
+const o=e2.sharps===0?"無升降號":s2.join("、")+"（"+Math.abs(e2.sharps)+" 個"+(e2.sharps>0?"升":"降")+"號）";
+if(!opts.includes(o))opts.push(o);}
+return{mode,clef:"treble",midis:scaleMidis(keyRootMidi(entry.key),"major"),keySig:entry.sharps,answer:ans,
+options:shuffle(rng,opts),prompt:entry.key+" 大調的調號是？",
+explain:entry.key+" 大調調號："+ans+"；關係小調是 "+entry.minor+"。"};}
+// chord
+const type=pick(rng,Object.keys(CHORDS)),rootPc=Math.floor(rng()*12),root=60+rootPc;
+const ans=NOTES[rootPc]+" "+CHORDS[type].label;
+let opts=[ans];while(opts.length<4){const t2=pick(rng,Object.keys(CHORDS));
+const o=NOTES[rootPc]+" "+CHORDS[t2].label;if(!opts.includes(o))opts.push(o);}
+const midis=CHORDS[type].intervals.map(iv=>root+iv);
+return{mode:"chord",clef:"treble",midis,answer:ans,options:shuffle(rng,opts),
+prompt:"這些音（"+midis.map(midiToName).join("-")+"）構成什麼和弦？",
+explain:"根音 "+NOTES[rootPc]+"，音程結構 "+CHORDS[type].intervals.join("-")+" 半音，是"+ans+"。"};}
+/* audio */
+let actx=null;
+function ensureCtx(){if(actx)return actx;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;actx=new AC();return actx;}
+function tone(midi,t,dur){if(!ensureCtx())return;t=t||actx.currentTime;dur=dur||0.9;
+const o=actx.createOscillator(),o2=actx.createOscillator(),g=actx.createGain();
+o.type="triangle";o.frequency.value=midiToFreq(midi);o2.type="sine";o2.frequency.value=midiToFreq(midi)*2;
+const g2=actx.createGain();g2.gain.value=0.25;
+g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.4,t+0.02);
+g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+o.connect(g);o2.connect(g2);g2.connect(g);g.connect(actx.destination);
+o.start(t);o2.start(t);o.stop(t+dur);o2.stop(t+dur);}
+function playMidis(midis,step){if(!ensureCtx())return;actx.resume();step=step||0.42;
+midis.forEach((m,i)=>tone(m,actx.currentTime+0.05+i*step));}
+/* state */
+const LS="music-theory-progress";
+let progress={score:0,total:0,streak:0,best:0};
+try{Object.assign(progress,JSON.parse(localStorage.getItem(LS)||"{}"));}catch(e){}
+const state={lesson:"note",quiz:null,answered:false,selectedKey:CIRCLE[0],progress};
+const $=id=>document.getElementById(id);
+function saveProgress(){try{localStorage.setItem(LS,JSON.stringify(progress));}catch(e){}}
+function syncScore(){$("qScore").textContent=progress.score;$("qTotal").textContent=progress.total;
+$("qStreak").textContent=progress.streak;$("qBest").textContent=progress.best;}
+function renderLesson(id){state.lesson=id;const L=LESSONS.find(l=>l.id===id);
+document.querySelectorAll("#lessonTabs button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+$("lessonBody").innerHTML="<h3>"+L.title+"</h3><p class='note'>"+L.body+"</p>";
+$("lessonStaff").innerHTML=staffSVG(L.midis,{clef:L.clef,keySig:L.keySig||0,labels:L.midis.map(midiToName)});
+highlightPiano(L.midis);}
+function renderPiano(){$("piano").innerHTML="";
+for(let m=53;m<=77;m++){const name=midiToName(m),black=name.includes("#");
+const d=document.createElement("div");d.className="key"+(black?" black":"");d.dataset.midi=m;
+if(!black)d.innerHTML="<span>"+name+(Math.floor(m/12)-1)+"</span>";
+d.onclick=()=>{ensureCtx()&&actx.resume();tone(m);};$("piano").appendChild(d);}}
+function highlightPiano(midis){const set=new Set(midis.map(m=>m%12));
+document.querySelectorAll(".key").forEach(k=>k.classList.toggle("hl",set.has((+k.dataset.midi)%12)));}
+function newQuiz(){state.quiz=makeQuiz($("quizMode").value);state.answered=false;
+const q=state.quiz;$("qPrompt").textContent=q.prompt;$("qExplain").textContent="";
+$("qStaff").innerHTML=staffSVG(q.midis,{clef:q.clef,keySig:q.keySig||0});
+const box=$("qOpts");box.innerHTML="";
+q.options.forEach(opt=>{const b=document.createElement("button");b.textContent=opt;
+b.onclick=()=>answerQuiz(opt,b);box.appendChild(b);});
+highlightPiano(q.midis);}
+function answerQuiz(opt,btn){if(state.answered||!state.quiz)return false;state.answered=true;progress.total++;
+const ok=opt===state.quiz.answer;
+if(ok){progress.score++;progress.streak++;progress.best=Math.max(progress.best,progress.streak);
+if(btn)btn.classList.add("correct");}
+else{progress.streak=0;if(btn)btn.classList.add("wrong");
+document.querySelectorAll("#qOpts button").forEach(b=>{if(b.textContent===state.quiz.answer)b.classList.add("correct");});}
+$("qExplain").textContent=(ok?"✅ 答對了！":"❌ 答錯了。")+state.quiz.explain;
+saveProgress();syncScore();return ok;}
+function circleSVG(){const cx=190,cy=190,R=150,r=92;let s='<svg width="380" height="380" viewBox="0 0 380 380" role="img" aria-label="五度圈">';
+CIRCLE.forEach((e,i)=>{const a0=(i*30-105)*Math.PI/180,a1=((i+1)*30-105)*Math.PI/180;
+const p=(rad,a)=>[cx+rad*Math.cos(a),cy+rad*Math.sin(a)];
+const [x0,y0]=p(R,a0),[x1,y1]=p(R,a1),[x2,y2]=p(r,a1),[x3,y3]=p(r,a0);
+const sel=state.selectedKey.key===e.key;
+s+='<path class="seg" data-key="'+e.key+'" d="M'+x0+" "+y0+" A"+R+" "+R+" 0 0 1 "+x1+" "+y1+" L"+x2+" "+y2+" A"+r+" "+r+" 0 0 0 "+x3+" "+y3+' Z" fill="'+(sel?"#e8a33d":"#fdf0d8")+'" stroke="#c9a86a" stroke-width="2"/>';
+const am=(a0+a1)/2,[tx,ty]=p((R+r)/2,am);
+s+='<text x="'+tx+'" y="'+(ty+6)+'" text-anchor="middle" font-size="19" font-weight="bold" fill="#5a3a10" pointer-events="none">'+e.key+"</text>";});
+s+='<text x="'+cx+'" y="'+(cy-4)+'" text-anchor="middle" font-size="15" fill="#8a4b12">五度圈</text>';
+s+='<text x="'+cx+'" y="'+(cy+18)+'" text-anchor="middle" font-size="12" fill="#7a6a55">順時針升五度</text>';
+return s+"</svg>";}
+function renderCircle(){$("circle").innerHTML=circleSVG();
+document.querySelectorAll(".seg").forEach(p=>p.onclick=()=>selectKey(p.dataset.key));}
+function selectKey(key){const e=CIRCLE.find(c=>c.key===key);if(!e)return false;state.selectedKey=e;renderCircle();
+const sig=keySignature(e.sharps),notes=spellScale(e.key,"major"),chords=primaryChords(e.key);
+$("keyInfo").innerHTML="<p class='big'>"+e.key+" 大調</p><table>"
++"<tr><th>調號</th><td>"+(sig.length?sig.join("、")+"（"+Math.abs(e.sharps)+" 個"+(e.sharps>0?"升":"降")+"號）":"無升降號")+"</td></tr>"
++"<tr><th>音階</th><td>"+notes.join(" – ")+"</td></tr>"
++"<tr><th>關係小調</th><td>"+e.minor+"</td></tr>"
++"<tr><th>主和弦</th><td>"+chords.map(c=>c.roman+"："+c.name+"（"+c.notes.join("-")+"）").join("；")+"</td></tr></table>"
++"<div class='staffbox'>"+staffSVG(scaleMidis(keyRootMidi(e.key),"major"),{keySig:e.sharps,preferFlat:e.sharps<0,labels:notes})+"</div>";
+highlightPiano(scaleMidis(keyRootMidi(e.key),"major"));return true;}
+function init(){
+LESSONS.forEach(L=>{const b=document.createElement("button");b.textContent=L.title;b.dataset.id=L.id;
+b.onclick=()=>renderLesson(L.id);$("lessonTabs").appendChild(b);});
+$("lessonPlay").onclick=()=>playMidis(LESSONS.find(l=>l.id===state.lesson).midis);
+$("quizMode").onchange=newQuiz;$("nextBtn").onclick=newQuiz;
+$("qPlay").onclick=()=>state.quiz&&playMidis(state.quiz.midis,state.quiz.mode==="chord"?0.12:0.55);
+$("keyPlay").onclick=()=>playMidis(scaleMidis(keyRootMidi(state.selectedKey.key),"major"));
+renderPiano();renderLesson("note");newQuiz();selectKey("C");syncScore();}
+init();
+window.__app={state,NOTES,LESSONS,CIRCLE,INTERVALS,CHORDS,midiToName,midiToFreq,midiToDiatonic,staffSVG,
+keySignature,keyRootMidi,scaleMidis,spellScale,primaryChords,intervalName,makeQuiz,answerQuiz,selectKey,tone};
+</script></body></html>
